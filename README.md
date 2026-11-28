@@ -1,0 +1,25 @@
+# fork-join-splat
+
+Parallel CPU renderer for 3D Gaussian splatting (NYU PPA, Fall 2026). C++17 + ParlayLib.
+
+## Layout
+- `include/splat/` shared types, per-element math kernels, timer (used by seq AND par)
+- `src/seq/` sequential baseline (`render_seq`, std::sort, no ParlayLib)
+- `src/par/` ParlayLib version (`render_par`)
+- `tools/` checker (`check`), later the synthetic generator and grid replication
+- `scripts/` bench + plot scripts
+- `third_party/parlaylib/` vendored headers (see VERSION)
+- `data/` scenes (git-ignored), `out/` renders (git-ignored), `results/` CSVs and plots
+
+## Build
+CLion: open the folder; pick the `release` CMake profile for timing, `debug` for ASan/UBSan.
+
+Command line (Mac or crunchy):
+    cmake --preset release && cmake --build --preset release
+    # older CMake without presets:
+    cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release && cmake --build build/release -j
+
+Threads: `PARLAY_NUM_THREADS=64 ./build/release/render_par`
+
+Flags: `-O3 -ffp-contract=off -fno-fast-math` (+ native tuning). Do not add `-ffast-math`:
+seq and par must produce the same image.

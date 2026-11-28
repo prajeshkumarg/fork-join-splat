@@ -1,0 +1,9 @@
+build/
+cmake-build-*/
+.idea/
+.DS_Store
+data/*
+!data/.gitkeep
+out/*
+!out/.gitkeep
+.claude/milestones.md
