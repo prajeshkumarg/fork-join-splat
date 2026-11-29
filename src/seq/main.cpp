@@ -2,53 +2,40 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
-#include <filesystem>
-#include <string_view>
+#include <optional>
 
+#include "splat/camera.hpp"
+#include "splat/cli.hpp"
+#include "splat/image_io.hpp"
 #include "splat/kernels.hpp"
 #include "splat/ply.hpp"
 #include "splat/timer.hpp"
 
-namespace fs = std::filesystem;
-
-namespace {
-void usage() {
-  std::fprintf(stderr,
-               "usage: render_seq (--scene DIR [--iter N] | --ply FILE) [--info]\n"
-               "  --scene DIR  e.g. data/train (uses DIR/point_cloud/iteration_N/point_cloud.ply)\n"
-               "  --iter N     training iteration, default 30000\n"
-               "  --info       load and print scene stats only\n");
-}
-}  // namespace
-
 int main(int argc, char** argv) try {
-  fs::path scene, ply;
-  int iter = 30000;
-  bool info = false;
-  for (int a = 1; a < argc; ++a) {
-    std::string_view arg = argv[a];
-    auto next = [&]() -> const char* {
-      if (a + 1 >= argc) { usage(); std::exit(2); }
-      return argv[++a];
-    };
-    if (arg == "--scene") scene = next();
-    else if (arg == "--ply") ply = next();
-    else if (arg == "--iter") iter = std::stoi(next());
-    else if (arg == "--info") info = true;
-    else { usage(); return 2; }
-  }
-  if (ply.empty()) {
-    if (scene.empty()) { usage(); return 2; }
-    ply = splat::scene_ply_path(scene, iter);
+  const splat::Options opt = splat::parse_options(argc, argv, "render_seq");
+
+  // Camera first: a bad --camera fails before the ~0.4 s scene load.
+  std::optional<splat::Camera> cam;
+  if (!opt.cameras.empty()) cam = splat::load_camera(opt.cameras, opt.camera, opt.width, opt.height);
+  if (!cam && !opt.info) {
+    std::fprintf(stderr, "render_seq: no cameras file; pass --scene DIR or --cameras FILE\n");
+    return 2;
   }
 
   auto t0 = std::chrono::steady_clock::now();
-  const splat::Gaussians g = splat::load_ply(ply);
+  const splat::Gaussians g = splat::load_ply(opt.ply);
   double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-  std::printf("loaded %s in %.1f ms\n", ply.string().c_str(), ms);
+  std::printf("loaded %s in %.1f ms\n", opt.ply.string().c_str(), ms);
 
-  if (info) { splat::print_stats(g); return 0; }
-  std::printf("render: not implemented yet (I2)\n");
+  if (opt.info) {
+    splat::print_stats(g);
+    if (cam) splat::print_camera(*cam);
+    return 0;
+  }
+  splat::print_camera(*cam);
+  std::printf("background %.3f,%.3f,%.3f\n", opt.bg[0], opt.bg[1], opt.bg[2]);
+  std::printf("render: not implemented yet (I2); output will be %s.pfm and %s.png\n",
+              opt.out.string().c_str(), opt.out.string().c_str());
   return 0;
 } catch (const std::exception& e) {
   std::fprintf(stderr, "error: %s\n", e.what());

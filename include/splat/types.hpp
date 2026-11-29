@@ -25,9 +25,13 @@ struct Gaussians {
                                            // k=0 is DC; same [n][coeff][rgb] layout as forward.cu
 };
 
+// Pinhole camera, OpenCV/COLMAP axes (x right, y down, z forward). The principal point
+// is always the image center (see SPEC.md "Camera"), so there is no cx/cy field.
 struct Camera {
-  int width = 0, height = 0;
-  float fx = 0, fy = 0;
+  int index = 0;                           // position in cameras.json (== its "id" in 3DGS files)
+  std::string name;                        // "img_name" from cameras.json
+  int width = 0, height = 0;               // render resolution (after --width/--height)
+  float fx = 0, fy = 0;                    // focal lengths in pixels, scaled to width/height
   std::array<float, 9> R_w2c{};            // world-to-camera rotation, row-major
   std::array<float, 3> t_w2c{};            // world-to-camera translation
   std::array<float, 3> center{};           // camera position in world space (for SH view dir)

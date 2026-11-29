@@ -9,6 +9,8 @@ Parallel CPU renderer for 3D Gaussian splatting (NYU PPA, Fall 2026). C++17 + Pa
 - `tools/` checker (`check`), later the synthetic generator and grid replication
 - `scripts/` bench + plot scripts
 - `third_party/parlaylib/` vendored headers (see VERSION)
+- `third_party/stb/` vendored `stb_image_write.h`, PNG preview only (see VERSION)
+- `SPEC.md` input/output formats, camera conventions, constants
 - `data/` scenes (git-ignored), `out/` renders (git-ignored), `results/` CSVs and plots
 
 ## Build

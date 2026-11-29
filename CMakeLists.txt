@@ -43,9 +43,18 @@ add_library(parlay INTERFACE)
 target_include_directories(parlay SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/parlaylib/include)
 target_link_libraries(parlay INTERFACE Threads::Threads)
 
-# I/O shared by both renderers (loading is not timed as part of rendering).
-add_library(splat_io STATIC src/common/ply.cpp)
-target_link_libraries(splat_io PUBLIC splat_common)
+# stb_image_write (single header, vendored in third_party/). Used only for the PNG preview.
+add_library(stb INTERFACE)
+target_include_directories(stb SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/include)
+
+# I/O shared by both renderers: scene, cameras, CLI, image files.
+# None of it is timed as part of rendering.
+add_library(splat_io STATIC
+  src/common/ply.cpp
+  src/common/camera.cpp
+  src/common/image_io.cpp
+  src/common/cli.cpp)
+target_link_libraries(splat_io PUBLIC splat_common PRIVATE stb)
 
 add_executable(render_seq src/seq/main.cpp)
 target_link_libraries(render_seq PRIVATE splat_io)
