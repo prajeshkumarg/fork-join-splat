@@ -47,6 +47,19 @@ struct Projected {
   float opacity;
 };
 
+// One (tile, Gaussian) pair from stage 3. `id` indexes the array of visible Gaussians. That
+// array keeps the original .ply order, so ordering by `id` is the same as ordering by Gaussian id.
+struct Record {
+  std::uint64_t key;                       // | tile id (32) | depth bits (32) |, see record_key()
+  std::uint32_t id;
+};
+
+// The blend order (SPEC.md "Ordering"): by key (tile, then depth), ties by Gaussian id.
+// This is a strict total order on records, so any correct sort gives the same result.
+inline bool operator<(const Record& a, const Record& b) {
+  return a.key != b.key ? a.key < b.key : a.id < b.id;
+}
+
 // Float32 RGB image, row-major, interleaved.
 struct Image {
   int width = 0, height = 0;
