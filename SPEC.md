@@ -112,6 +112,21 @@ These are in `include/splat/kernels.hpp` and shared by both renderers.
 Per pixel: `C += color·α·T`, then `T = T·(1−α)`. Final value `C + T·bg`. Pixel (x, y) is
 sampled at its integer coordinates (diff-gaussian-rasterization's pixel-center convention, see Camera).
 
+## Deviation from the reference: skipping hopeless exps
+
+`blend_pixel` skips a Gaussian when `power < -6` (`EXP_SKIP`), before calling `std::exp`. This is
+not in diff-gaussian-rasterization, but it cannot change the image: opacity <= 1, so
+alpha = opacity * exp(power) <= exp(-6) ~= 0.0025, which is below `ALPHA_MIN` = 1/255 ~= 0.0039,
+and the reference skips that Gaussian anyway. It is in the shared kernel, so seq and par both get it.
+
+Why: most (pixel, Gaussian) pairs in a tile are far from the Gaussian's center, so `power` is very
+negative and `expf` underflows. On the crunchy Opteron 6272s that path took over half of the blend
+time (perf: >50% of render_seq in libm). Train camera 0, seq, before -> after:
+crunchy5 blend 169.4 s -> (to measure); 4-core Linux VM blend 8.8 s -> 3.8 s.
+
+Checked: old vs new render_seq on Train camera 0 (1959x1090, black) and camera 150 (980 wide,
+white), and new render_par (4 threads) vs old render_seq, all `identical,yes`.
+
 ## Ordering and determinism
 
 - **Rule (final):** records are sorted by `key = (tile_id << 32) | float_bits(depth)` with ties

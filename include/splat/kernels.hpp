@@ -25,6 +25,7 @@ constexpr float T_MIN       = 1e-4f;          // stop, exclusive: if T*(1-alpha)
 constexpr float LOWPASS     = 0.3f;           // h_var added to the 2D covariance diagonal
 constexpr float NEAR_CULL   = 0.2f;           // in_frustum: cull if view z <= 0.2
 constexpr float FRUSTUM_PAD = 1.3f;           // computeCov2D clamps tx/tz to 1.3 * tan_fov
+constexpr float EXP_SKIP    = -6.0f;          // skip exp: alpha <= exp(-6) < ALPHA_MIN (see blend_pixel)
 
 constexpr float SH_C0 = 0.28209479177387814f;
 constexpr float SH_C1 = 0.4886025119029199f;
@@ -305,6 +306,11 @@ inline void blend_pixel(int x, int y, const Record* begin, const Record* end, co
     const float dy = p.py - pixf_y;
     const float power = -0.5f * (p.conic_a * dx * dx + p.conic_c * dy * dy) - p.conic_b * dx * dy;
     if (power > 0.0f) continue;
+    // Output-preserving shortcut (not in the reference): opacity <= 1, so for power < -6 we get
+    // alpha <= exp(-6) ~= 0.0025 < ALPHA_MIN (1/255 ~= 0.0039) and the Gaussian would be skipped
+    // below anyway. Skipping before std::exp avoids slow underflowing expf calls (on the crunchy
+    // Opterons over half the blend time). Same image bit for bit; see SPEC.md.
+    if (power < EXP_SKIP) continue;
 
     const float alpha = std::min(ALPHA_MAX, p.opacity * std::exp(power));
     if (alpha < ALPHA_MIN) continue;
