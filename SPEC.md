@@ -62,10 +62,10 @@ Both binaries must follow this exactly, so that their outputs can be compared.
           img = np.fromfile(f, '<f4' if scale < 0 else '>f4').reshape(h, w, 3)
       return np.flipud(img)          # -> row 0 = top
   ```
-- **gsplat ground-truth images** (`.npy` or `.png`, or 3DGS `render.py` output) are row 0 = top. Before writing one to PFM
-  for the checker, convert it to `(H, W, 3)` float32. The original 3DGS `render.py` gives
-  `(3, H, W)`, so transpose that. Then write it top-to-bottom through `write_pfm` (or `np.flipud`
-  it before writing the raw PFM rows), otherwise the comparison is upside down.
+- **gsplat ground-truth images** are row 0 = top. Give them to the checker as `.npy` directly
+  (see Checker below), not converted to PFM. That skips the step where a flip or transpose bug
+  can slip in. If one must become a PFM anyway, write it top-to-bottom through `write_pfm` (or
+  `np.flipud` it before writing raw PFM rows), otherwise the comparison is upside down.
 
 ### PNG: preview only, never compared
 8-bit RGB, row 0 = top. Each value is clamped to [0, 1] (NaN → 0), multiplied by 255 and
@@ -126,6 +126,54 @@ sampled at its integer coordinates (diff-gaussian-rasterization's pixel-center c
   id, but only implicitly. Our rule gives the same order and states it explicitly.
 - Compiler flags for both binaries: `-O3 -ffp-contract=off -fno-fast-math` (+ `-march=native`).
   Never `-ffast-math`. seq and par share the per-element math, so they should match bit for bit.
+
+## Checker
+
+`check A B [--tol T] [--min-psnr DB] [--heatmap PATH.png] [--worst K]` (`tools/check.cpp`).
+Output is `key,value` lines. Exit 0 = pass, 1 = fail, 2 = bad usage or unreadable input,
+including a size mismatch.
+
+### Inputs
+- `.pfm`: read with `read_pfm`, so row order is handled.
+- `.npy`, for gsplat ground truth. Strict on purpose, nothing is converted:
+  - dtype must be `<f4` (float32). `<f8`, `uint8` and anything else are rejected with a message.
+  - `fortran_order: True` is rejected.
+  - shape `(H, W, 3)` or `(3, H, W)`. The checker reports which layout it found
+    (`npy HWC` / `npy CHW`).
+  - A and B must have the same W×H, otherwise the checker stops instead of guessing.
+- **The ground-truth script must save the float32 render before any clamping or uint8
+  conversion.** Otherwise max error and the heatmap measure PNG/8-bit rounding, not the math.
+
+### What it reports
+- non-finite count in each image (any non-finite value fails the check)
+- `identical`: whether every float is bit-identical, plus the count of identical values
+- max abs error with its location (x, y, channel) and both values, mean abs error, RMSE.
+  These are on the raw floats, not clamped.
+- `psnr = 10·log10(1/MSE)` with both images **clamped to [0, 1] first**, as 3DGS evaluation
+  does. MSE = 0 prints `psnr,inf`.
+- mismatched pixels: pixels where any channel differs by more than `--tol`
+- `psnr_if_b_flipped` and `psnr_if_b_bgr`: PSNR with B upside down, and with B's R and B
+  channels swapped. If either is more than 3 dB better than the plain PSNR, the checker warns
+  that B looks upside down or looks like BGR (the OpenCV mistake).
+- `--worst K`: the K 16×16 tiles with the highest **mean** abs error (tiles with non-finite
+  values first). Ranked by mean, not max: against gsplat, single pixels at Gaussian edges have
+  large max errors everywhere, so max alone ranks noise.
+- `--heatmap`: PNG of each pixel's largest channel error on a log scale, 1e-6 (black) to
+  1 (white). Exact matches are black, non-finite values magenta.
+
+### Pass/fail modes
+- **seq vs par** (default): passes iff max abs error ≤ `--tol`, default **0**, which means an
+  exact match. **This holds only when seq and par are built and run on the same machine with
+  the same flags.** `std::exp` comes from the system math library, and Apple's and glibc's can
+  differ in the last bit. Compare Mac seq with Mac par, or crunchy seq with crunchy par, never
+  a Mac seq against a crunchy par, or a 1-ulp libm difference will look like a parallel bug.
+- **seq vs gsplat**: `--min-psnr 30` passes iff PSNR ≥ 30 dB (the "real bug" floor in the next
+  section). `--tol` is then only checked if given explicitly.
+
+### Comparing with published numbers
+The official 3DGS evaluation computes PSNR on the saved 8-bit PNGs, so published numbers
+include rounding error. Ours is computed on floats and comes out slightly higher for the same
+image. Do not compare our dB one to one with numbers from papers.
 
 ## Known differences from gsplat (ground truth)
 

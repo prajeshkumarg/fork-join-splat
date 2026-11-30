@@ -63,4 +63,4 @@ add_executable(render_par src/par/main.cpp)
 target_link_libraries(render_par PRIVATE splat_io parlay)
 
 add_executable(check tools/check.cpp)
-target_link_libraries(check PRIVATE splat_common)
+target_link_libraries(check PRIVATE splat_io)
