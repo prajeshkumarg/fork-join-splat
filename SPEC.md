@@ -125,7 +125,8 @@ sampled at its integer coordinates (diff-gaussian-rasterization's pixel-center c
   which is stable, on pairs written in Gaussian-id order. So it also breaks ties by increasing
   id, but only implicitly. Our rule gives the same order and states it explicitly.
 - Compiler flags for both binaries: `-O3 -ffp-contract=off -fno-fast-math` (+ `-march=native`).
-  Never `-ffast-math`. seq and par share the per-element math, so they should match bit for bit.
+  Never `-ffast-math`. seq and par share the per-element math, so on one machine they must match
+  bit for bit. Different machines need not agree (see Checker, Pass/fail modes).
 
 ## Checker
 
@@ -151,19 +152,22 @@ including a size mismatch.
   These are on the raw floats, not clamped.
 - `psnr = 10·log10(1/MSE)` with both images **clamped to [0, 1] first**, as 3DGS evaluation
   does. MSE = 0 prints `psnr,inf`.
-- mismatched pixels: pixels where any channel differs by more than `--tol`
+- mismatched pixels: pixels where any channel differs by more than `--tol` (at tol 0: is not
+  bit-identical), and `first_diff_at`, the first value that is not bit-identical
 - `psnr_if_b_flipped` and `psnr_if_b_bgr`: PSNR with B upside down, and with B's R and B
   channels swapped. If either is more than 3 dB better than the plain PSNR, the checker warns
   that B looks upside down or looks like BGR (the OpenCV mistake).
 - `--worst K`: the K 16×16 tiles with the highest **mean** abs error (tiles with non-finite
   values first). Ranked by mean, not max: against gsplat, single pixels at Gaussian edges have
   large max errors everywhere, so max alone ranks noise.
-- `--heatmap`: PNG of each pixel's largest channel error on a log scale, 1e-6 (black) to
-  1 (white). Exact matches are black, non-finite values magenta.
+- `--heatmap`: PNG of each pixel's largest channel error on a log scale, 1e-6 (blue) to
+  1 (white). Black means bit-identical only: any difference, even 1 ulp or -0 vs +0, is at
+  least blue. Non-finite values are magenta.
 
 ### Pass/fail modes
-- **seq vs par** (default): passes iff max abs error ≤ `--tol`, default **0**, which means an
-  exact match. **This holds only when seq and par are built and run on the same machine with
+- **seq vs par** (default): `--tol 0` (the default) passes only if every float is **bit-identical**.
+  -0 vs +0 fails, because it means the operations ran in a different order. With `--tol` > 0,
+  values are compared: max abs error ≤ tol. **Bit-identity holds only when seq and par are built and run on the same machine with
   the same flags.** `std::exp` comes from the system math library, and Apple's and glibc's can
   differ in the last bit. Compare Mac seq with Mac par, or crunchy seq with crunchy par, never
   a Mac seq against a crunchy par, or a 1-ulp libm difference will look like a parallel bug.

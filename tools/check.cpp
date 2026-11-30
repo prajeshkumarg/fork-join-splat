@@ -36,7 +36,7 @@ void usage(std::FILE* out) {
   std::fprintf(out,
                "usage: check A B [--tol T] [--min-psnr DB] [--heatmap PATH.png] [--worst K]\n"
                "  A, B           .pfm or .npy (float32, (H,W,3) or (3,H,W))\n"
-               "  --tol T        max abs error allowed per value (default 0 = exact match)\n"
+               "  --tol T        max abs error allowed per value; 0 (default) = bit-identical\n"
                "  --min-psnr DB  pass on PSNR >= DB instead (for seq vs gsplat ground truth);\n"
                "                 --tol is then only checked if given explicitly\n"
                "  --heatmap P    write a PNG of per-pixel max channel error, log scale 1e-6..1\n"
@@ -141,10 +141,11 @@ void print_db(const char* key, double v) {
   else std::printf("%s,%.3f\n", key, v);
 }
 
-// Heatmap colours: black (no error) through blue, red and yellow to white (error >= 1).
-// Non-finite values are magenta.
+// Heatmap colours for pixels that differ: blue (error <= 1e-6), purple, red, yellow, white
+// (error >= 1). Never black, so even a 1-ulp difference is visible. Black = bit-identical,
+// magenta = non-finite.
 void heat_color(double t, float* rgb) {
-  static const float stops[5][3] = {{0, 0, 0}, {0.1f, 0.1f, 0.8f}, {0.85f, 0.1f, 0.1f}, {1, 0.85f, 0}, {1, 1, 1}};
+  static const float stops[5][3] = {{0.2f, 0.3f, 1}, {0.6f, 0.1f, 0.7f}, {0.85f, 0.1f, 0.1f}, {1, 0.85f, 0}, {1, 1, 1}};
   t = clamp01(t) * 4;
   const int k = std::min(3, static_cast<int>(t));
   const double u = t - k;
@@ -171,20 +172,30 @@ int main(int argc, char** argv) try {
   // Per-value pass: exact matches, non-finite counts, errors (unclamped).
   std::size_t nonfinite_a = 0, nonfinite_b = 0, identical = 0, finite_pairs = 0;
   double max_abs = -1, sum_abs = 0, sum_sq = 0;
-  std::size_t max_at = 0;
+  std::size_t max_at = 0, first_diff = n;
   std::vector<float> pix_err(static_cast<std::size_t>(W) * H, 0.f);  // max channel |d|, NaN if non-finite
+  std::vector<char> pix_differs(pix_err.size(), 0);  // any channel not bit-identical
+  std::vector<char> pix_over(pix_err.size(), 0);     // any channel outside tol (tol 0: not bit-identical)
   for (std::size_t i = 0; i < n; ++i) {
     const float a = A.rgb[i], b = B.rgb[i];
-    identical += bits(a) == bits(b);
+    const bool same = bits(a) == bits(b);
+    identical += same;
+    if (!same) {
+      pix_differs[i / 3] = 1;
+      if (first_diff == n) first_diff = i;
+      if (args.tol == 0) pix_over[i / 3] = 1;
+    }
     const bool fa_ok = std::isfinite(a), fb_ok = std::isfinite(b);
     nonfinite_a += !fa_ok;
     nonfinite_b += !fb_ok;
     float& pe = pix_err[i / 3];
     if (!fa_ok || !fb_ok) {
       pe = std::numeric_limits<float>::quiet_NaN();
+      pix_over[i / 3] = 1;
       continue;
     }
     const double d = std::fabs(static_cast<double>(a) - static_cast<double>(b));
+    if (d > args.tol) pix_over[i / 3] = 1;
     ++finite_pairs;
     sum_abs += d;
     sum_sq += d * d;
@@ -192,12 +203,15 @@ int main(int argc, char** argv) try {
     if (!std::isnan(pe)) pe = std::max(pe, static_cast<float>(d));
   }
   std::size_t mismatched = 0;
-  for (float e : pix_err) mismatched += std::isnan(e) || e > args.tol;
+  for (char o : pix_over) mismatched += o;
 
   std::printf("nonfinite_a,%zu\n", nonfinite_a);
   std::printf("nonfinite_b,%zu\n", nonfinite_b);
   std::printf("identical_values,%zu of %zu\n", identical, n);
   std::printf("identical,%s\n", identical == n ? "yes" : "no");
+  if (first_diff < n)
+    std::printf("first_diff_at,x=%zu y=%zu c=%zu a=%.9g b=%.9g\n", first_diff / 3 % W, first_diff / 3 / W,
+                first_diff % 3, A.rgb[first_diff], B.rgb[first_diff]);
   if (finite_pairs > 0) {
     const std::size_t px = max_at / 3;
     std::printf("max_abs,%.9g\n", max_abs);
@@ -272,23 +286,25 @@ int main(int argc, char** argv) try {
       const float e = pix_err[i];
       float* rgb = &hm.rgb[i * 3];
       if (std::isnan(e)) { rgb[0] = 1; rgb[1] = 0; rgb[2] = 1; continue; }
-      if (e == 0) continue;  // exact match stays black
-      heat_color((std::log10(static_cast<double>(e)) + 6.0) / 6.0, rgb);  // 1e-6 -> 0, 1 -> 1
+      if (!pix_differs[i]) continue;  // bit-identical stays black
+      heat_color(e > 0 ? (std::log10(static_cast<double>(e)) + 6.0) / 6.0 : 0.0, rgb);  // 1e-6 -> 0, 1 -> 1
     }
     if (args.heatmap.has_parent_path()) std::filesystem::create_directories(args.heatmap.parent_path());
     splat::write_png(args.heatmap, hm);
-    std::printf("heatmap,%s,log10 scale 1e-6 (black) to 1 (white); exact match black, non-finite magenta\n",
+    std::printf("heatmap,%s,log10 scale 1e-6 (blue) to 1 (white); bit-identical black, non-finite magenta\n",
                 args.heatmap.string().c_str());
   }
 
   // Verdict.
   const bool finite_ok = nonfinite_a == 0 && nonfinite_b == 0;
   const bool check_tol = args.tol_given || !args.psnr_given;
-  const bool tol_ok = !check_tol || (finite_pairs > 0 && max_abs <= args.tol);
+  // tol 0 is bitwise: -0 vs +0 fails, since it means the operations ran in a different order.
+  const bool within_tol = args.tol == 0 ? identical == n : finite_pairs > 0 && max_abs <= args.tol;
+  const bool tol_ok = !check_tol || within_tol;
   const bool psnr_ok = !args.psnr_given || (!std::isnan(p) && p >= args.min_psnr);
   std::string why;
   if (!finite_ok) why += " non-finite values;";
-  if (!tol_ok) why += " max_abs > tol;";
+  if (!tol_ok) why += args.tol == 0 ? " not bit-identical;" : " max_abs > tol;";
   if (!psnr_ok) why += " psnr < min-psnr;";
   if (args.psnr_given) std::printf("mode,psnr >= %g%s\n", args.min_psnr, check_tol ? " and tol" : "");
   else std::printf("mode,tol %g\n", args.tol);

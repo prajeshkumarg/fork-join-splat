@@ -18,7 +18,8 @@ include(CheckCXXCompilerFlag)
 # ---------------------------------------------------------------------------
 # Shared flags + per-element math (project_one, eval_sh, blend_pixel, I/O).
 # seq and par BOTH link this, so their floating-point results can match exactly.
-# -ffp-contract=off: no FMA fusion, so seq/par and Mac/crunchy round the same way.
+# -ffp-contract=off: no FMA fusion, so seq and par round the same way on one machine.
+# It does not make different machines agree: std::exp comes from each system's libm (SPEC.md).
 # Never add -ffast-math here (SPEC rule).
 # ---------------------------------------------------------------------------
 add_library(splat_common INTERFACE)

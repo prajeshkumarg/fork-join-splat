@@ -21,7 +21,7 @@ Command line (Mac or crunchy):
     # older CMake without presets:
     cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release && cmake --build build/release -j
 
-Threads: `PARLAY_NUM_THREADS=64 ./build/release/render_par`
+Run: `PARLAY_NUM_THREADS=64 ./build/release/render_par --scene data/train --camera 0`
 
 Flags: `-O3 -ffp-contract=off -fno-fast-math` (+ native tuning). Do not add `-ffast-math`:
 seq and par must produce the same image.
