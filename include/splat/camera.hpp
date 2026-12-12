@@ -1,6 +1,7 @@
 #pragma once
 // cameras.json reader (the file the 3DGS training code writes next to point_cloud/).
 #include <filesystem>
+#include <vector>
 #include "splat/types.hpp"
 
 namespace splat {
@@ -17,6 +18,11 @@ namespace splat {
 // Throws std::runtime_error with a readable message on any problem.
 [[nodiscard]] Camera load_camera(const std::filesystem::path& cameras_json, int index,
                                  int width = 0, int height = 0);
+
+// Loads every camera in the file, in file order, with the same resolution rules as load_camera
+// (each camera scaled from its own native size). Throws on any problem or on an empty file.
+[[nodiscard]] std::vector<Camera> load_cameras(const std::filesystem::path& cameras_json,
+                                               int width = 0, int height = 0);
 
 // One line: index, name, resolution, focal lengths, center.
 void print_camera(const Camera& cam);

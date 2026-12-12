@@ -7,3 +7,5 @@ data/*
 out/*
 !out/.gitkeep
 .claude/milestones.md
+results/*
+!results/.gitkeep

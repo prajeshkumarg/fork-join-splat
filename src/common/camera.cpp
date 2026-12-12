@@ -159,20 +159,18 @@ class Parser {
   }
 };
 
-}  // namespace
-
-Camera load_camera(const std::filesystem::path& path, int index, int width, int height) {
+Json read_cameras_json(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) fail(path, std::string("cannot open: ") + std::strerror(errno));
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
-  const Json root = Parser(text, path).document();
+  Json root = Parser(text, path).document();
   if (root.kind != Json::Kind::Array) fail(path, "top level must be an array of cameras");
-  const int count = static_cast<int>(root.items.size());
-  if (index < 0 || index >= count)
-    fail(path, "camera " + std::to_string(index) + " out of range (file has " + std::to_string(count) +
-                   " cameras: 0.." + std::to_string(count - 1) + ")");
-  const Json& c = root.items[static_cast<std::size_t>(index)];
+  return root;
+}
+
+// Builds Camera `index` from its JSON object (see load_camera for the resolution rules).
+Camera camera_from_json(const Json& c, const std::filesystem::path& path, int index, int width, int height) {
   const std::string where = "camera " + std::to_string(index) + ": ";
   if (c.kind != Json::Kind::Object) fail(path, where + "not a JSON object");
 
@@ -252,6 +250,27 @@ Camera load_camera(const std::filesystem::path& path, int index, int width, int 
     cam.center[i] = static_cast<float>(pos[i]);
   }
   return cam;
+}
+
+}  // namespace
+
+Camera load_camera(const std::filesystem::path& path, int index, int width, int height) {
+  const Json root = read_cameras_json(path);
+  const int count = static_cast<int>(root.items.size());
+  if (index < 0 || index >= count)
+    fail(path, "camera " + std::to_string(index) + " out of range (file has " + std::to_string(count) +
+                   " cameras: 0.." + std::to_string(count - 1) + ")");
+  return camera_from_json(root.items[static_cast<std::size_t>(index)], path, index, width, height);
+}
+
+std::vector<Camera> load_cameras(const std::filesystem::path& path, int width, int height) {
+  const Json root = read_cameras_json(path);
+  if (root.items.empty()) fail(path, "no cameras in the file");
+  std::vector<Camera> cams;
+  cams.reserve(root.items.size());
+  for (std::size_t i = 0; i < root.items.size(); ++i)
+    cams.push_back(camera_from_json(root.items[i], path, static_cast<int>(i), width, height));
+  return cams;
 }
 
 void print_camera(const Camera& cam) {

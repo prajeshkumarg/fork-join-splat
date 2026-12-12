@@ -37,7 +37,7 @@ if(SPLAT_NATIVE)
 endif()
 
 # ---------------------------------------------------------------------------
-# ParlayLib (header-only, vendored in third_party/). Only render_par links it:
+# ParlayLib (header-only, vendored in third_party/). Only render_par and render_orbit link it:
 # the sequential baseline must stay an independent std::sort implementation.
 # ---------------------------------------------------------------------------
 add_library(parlay INTERFACE)
@@ -60,8 +60,17 @@ target_link_libraries(splat_io PUBLIC splat_common PRIVATE stb)
 add_executable(render_seq src/seq/main.cpp)
 target_link_libraries(render_seq PRIVATE splat_io)
 
+# The ParlayLib pipeline (variant a), shared by render_par and render_orbit.
+add_library(splat_par STATIC src/par/render.cpp)
+target_include_directories(splat_par PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(splat_par PUBLIC splat_io parlay)
+
 add_executable(render_par src/par/main.cpp)
-target_link_libraries(render_par PRIVATE splat_io parlay)
+target_link_libraries(render_par PRIVATE splat_par splat_io parlay)
+
+# 360-degree orbit fitted to cameras.json, one PNG per frame (scripts/make_video.sh -> mp4).
+add_executable(render_orbit src/orbit/main.cpp)
+target_link_libraries(render_orbit PRIVATE splat_par splat_io parlay)
 
 add_executable(check tools/check.cpp)
 target_link_libraries(check PRIVATE splat_io)
