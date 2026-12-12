@@ -22,6 +22,9 @@ Command line (Mac or crunchy):
     cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release && cmake --build build/release -j
 
 Run: `PARLAY_NUM_THREADS=64 ./build/release/render_par --scene data/train --camera 0`
+(add `--variant b` for the partition + per-tile sort version of stage 4)
+
+Orbit video: `./build/release/render_orbit --scene data/train` then `scripts/make_video.sh`
 
 Flags: `-O3 -ffp-contract=off -fno-fast-math` (+ native tuning). Do not add `-ffast-math`:
 seq and par must produce the same image.

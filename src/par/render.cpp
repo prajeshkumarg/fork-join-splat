@@ -1,6 +1,7 @@
 #include "par/render.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <optional>
 
@@ -15,9 +16,14 @@
 
 namespace splat::par {
 
+namespace {
+// Variant B: tiles with more records than this are sorted with parlay::sort instead of std::sort.
+constexpr std::ptrdiff_t kParallelTileSort = 1 << 14;
+}  // namespace
+
 // The five stages. Stage names match render_seq.
 Image render(const Gaussians& g, const Camera& cam, const std::array<float, 3>& bg, RenderStats* stats,
-             bool verbose) {
+             bool verbose, SortVariant variant) {
   const View v = make_view(cam);
   const std::size_t n_tiles = static_cast<std::size_t>(v.tiles_x) * v.tiles_y;
   StageTimer timer(verbose);
@@ -52,18 +58,47 @@ Image render(const Gaussians& g, const Camera& cam, const std::array<float, 3>& 
   });
   total += timer.lap("bin");
 
-  // 4. sort by (key, id).
-  parlay::sort_inplace(rec);
-  total += timer.lap("sort");
-
-  // Tile t's records are rec[start[t], start[t+1]): binary search for the first record whose
-  // tile is >= t. An empty tile gets start[t] == start[t+1].
-  const auto start = parlay::tabulate(n_tiles + 1, [&](std::size_t t) -> std::size_t {
-    return std::lower_bound(rec.begin(), rec.end(), t,
-                            [](const Record& a, std::size_t tile) { return (a.key >> 32) < tile; }) -
-           rec.begin();
-  });
-  total += timer.lap("ranges");
+  // 4. sort by (key, id). Afterwards tile t's records are rec[start[t], start[t+1]); an empty
+  // tile has start[t] == start[t+1].
+  parlay::sequence<std::size_t> start;
+  if (variant == SortVariant::A) {
+    // 4a. one global sort, then binary search for the first record whose tile is >= t.
+    parlay::sort_inplace(rec);
+    total += timer.lap("sort");
+    start = parlay::tabulate(n_tiles + 1, [&](std::size_t t) -> std::size_t {
+      return std::lower_bound(rec.begin(), rec.end(), t,
+                              [](const Record& a, std::size_t tile) { return (a.key >> 32) < tile; }) -
+             rec.begin();
+    });
+    total += timer.lap("ranges");
+  } else {
+    // 4b. stable counting sort by tile. The bucket offsets are the tile ranges. Records were
+    // written in visible-id order, so inside a tile they are still in id order (not relied on:
+    // the per-tile sort uses the full (key, id) order).
+    const auto t0 = std::chrono::steady_clock::now();
+    auto parted = parlay::counting_sort(rec, n_tiles, [](const Record& r) { return r.key >> 32; });
+    rec = std::move(parted.first);
+    parlay::sequence<std::size_t> offs = std::move(parted.second);
+    const auto t1 = std::chrono::steady_clock::now();
+    // Then each tile on its own, one task per tile (sizes vary a lot). A tile above
+    // kParallelTileSort records is sorted with parlay::sort, so one huge tile is not one long
+    // sequential task.
+    parlay::parallel_for(0, n_tiles, [&](std::size_t t) {
+      const auto first = rec.begin() + offs[t], last = rec.begin() + offs[t + 1];
+      if (last - first > kParallelTileSort)
+        parlay::sort_inplace(parlay::make_slice(first, last));
+      else
+        std::sort(first, last);
+    }, 1);
+    const auto t2 = std::chrono::steady_clock::now();
+    total += timer.lap("sort");
+    start = std::move(offs);
+    total += timer.lap("ranges");
+    if (verbose)
+      std::printf("sort b: partition %.3f ms + tile sorts %.3f ms\n",
+                  std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                  std::chrono::duration<double, std::milli>(t2 - t1).count());
+  }
 
   // 5. blend: one task per tile (granularity 1, tiles cost very different amounts). Tiles are
   // disjoint pixel blocks, so there are no write conflicts.

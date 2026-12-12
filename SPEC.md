@@ -133,6 +133,11 @@ white), and new render_par (4 threads) vs old render_seq, all `identical,yes`.
   broken by **Gaussian id**, using an explicit comparison on the pair (key, id) (`operator<` on
   `Record`). This is a strict total order, so every correct sort (`std::sort`, `parlay::sort`,
   per-tile sorts) gives the same order. Nothing depends on a sort being stable.
+- render_par has two stage-4 implementations of this rule (`--variant a|b`, `src/par/render.cpp`):
+  (a) one global `parlay::sort` on (key, id), then tile ranges by binary search; (b) a stable
+  `parlay::counting_sort` by tile, whose bucket offsets are the tile ranges, then each tile sorted
+  on its own by (key, id) (`std::sort`, or `parlay::sort` above 16384 records). Both give the
+  same order, so the same image: checked bit-identical against render_seq.
 - Depth is view-space z. The 0.2 cull guarantees z > 0, so its IEEE bits sort like unsigned ints.
 - Records store the index into the visible-Gaussian array. Culling keeps the `.ply` order, so
   that index orders the same way as the original Gaussian id.
