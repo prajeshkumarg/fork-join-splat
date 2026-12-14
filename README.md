@@ -26,5 +26,10 @@ Run: `PARLAY_NUM_THREADS=64 ./build/release/render_par --scene data/train --came
 
 Orbit video: `./build/release/render_orbit --scene data/train` then `scripts/make_video.sh`
 
+Many frames: `render_orbit --batch K` renders K frames at once (nested fork-join, same images);
+`--path train` renders the training cameras instead of the orbit; `--no-write`, `--pfm`,
+`--variant a|b`, `--dump-cameras FILE` (orbit cameras as a cameras.json for render_seq).
+Benchmark on crunchy: `bash scripts/multi_bench.sh` (runs in the background, log in `results/`).
+
 Flags: `-O3 -ffp-contract=off -fno-fast-math` (+ native tuning). Do not add `-ffast-math`:
 seq and par must produce the same image.
